@@ -1,17 +1,13 @@
-from PyQt6.QtWidgets import QMainWindow, QStackedWidget, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,QGridLayout
+from PyQt6.QtWidgets import QMainWindow, QStackedWidget
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QFont
 
-# ייבוא המסכים והרכיבים המעוצבים שלך (העיצוב המקורי שלך נשמר במלואו!)
-# from src.gui.workout.video_widget import VideoWidget ,DemoVideoWidget
-from src.gui.workout.camera_widget import VideoWidget
-from src.gui.workout.demo_widget import DemoVideoWidget
-from src.gui.workout.workout_dashboard import WorkoutDashboard
+# Screens and components
+from src.gui.workout.workout_screen import WorkoutScreen
 from src.gui.components.selection_screen import SelectionScreen
 from src.gui.components.nexus_alert import NexusAlert
 from src.gui.auth.auth_screens import LoginScreen, RegisterScreen
 
-# ייבוא 5 המנג'רים האמיתיים שהעלית עכשיו
+# Managers
 from src.gui.managers.timer_manager import TimerManager
 from src.gui.managers.auth_manager import AuthManager
 from src.gui.managers.location_manager import LocationManager
@@ -22,282 +18,61 @@ from src.gui.managers.emergency_manager import EmergencyManager
 from src.ai.workout_worker import VideoWorker
 
 class MainWindow(QMainWindow):
+    """The main window of the application - manages screen navigation, managers, and signal connections"""
     def __init__(self):
         super().__init__()
         
         self.setWindowTitle("AI NEXUS - Fitness Intelligence")
         self.setGeometry(100, 100, 1200, 750)
-        self.setStyleSheet("background-color: #080b0e;")
         
-        # אתחול ה-Worker של המצלמה וה-AI ברקע
-        self.video_worker = VideoWorker()
-        self.video_worker.main_window_ref = self
-        self.video_worker.start()
-
-        self.video_panel = VideoWidget(self)
-
-        # אתחול 5 המנג'רים העצמאיים
-        self.timer_manager = TimerManager()
-        self.auth_manager = AuthManager()
-        self.location_manager = LocationManager()
-        self.voice_manager = VoiceManager()
-        self.session_manager = SessionManager(self.video_worker)
-        self.emergency_manager = EmergencyManager(self.video_panel)
-        self.emergency_active = False
-        
-        # טיימר קטן שנשאר במיין אך ורק בשביל לנהל את הטיקים של ה-Get Ready במסך
-        self.ui_countdown_timer = QTimer(self)
-        self.ui_countdown_timer.timeout.connect(self.session_manager.handle_countdown_tick)
-
-        # בניית המסכים והעברתם לתוך ה-StackedWidget
+        # Build the UI pages inside the global stacked widget
         self.pages = QStackedWidget()
         self.setCentralWidget(self.pages)
         
         self.login_page = LoginScreen()
         self.register_page = RegisterScreen()
         self.selection_page = SelectionScreen()
-        self.workout_page = QWidget()
-        self.setup_workout_ui()
+        self.workout_page = WorkoutScreen() 
         
-        self.pages.addWidget(self.login_page)       # 0
-        self.pages.addWidget(self.register_page)    # 1
-        self.pages.addWidget(self.selection_page)   # 2
-        self.pages.addWidget(self.workout_page)     # 3
+        self.pages.addWidget(self.login_page)     
+        self.pages.addWidget(self.register_page)   
+        self.pages.addWidget(self.selection_page) 
+        self.pages.addWidget(self.workout_page) 
         
-        # חיבור רשת הצינורות (Signals) שמקשרת את המסכים למנג'רים
-        self._connect_signals()
+        # Start the background camera/AI worker
+        self.video_worker = VideoWorker()
+        self.video_worker.main_window_ref = self
+        self.video_worker.start()
 
-
-    def setup_workout_ui(self):
-        layout = QVBoxLayout(self.workout_page)
-        layout.setContentsMargins(20, 20, 20, 20)
-        
-        # כותרת עליונה
-        self.header_label = QLabel("AI SESSION ACTIVE")
-        self.header_label.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
-        self.header_label.setStyleSheet("color: #ffffff; letter-spacing: 2px; margin-bottom: 15px;")
-        layout.addWidget(self.header_label, alignment=Qt.AlignmentFlag.AlignCenter)
-        
-        # שורת התוכן הראשית
-        content = QHBoxLayout()
-        content.setSpacing(20) 
-        
-        # 1. בלוק שמאל: המצלמה המוגדלת (800x600)
-        video_container = QVBoxLayout()
-        video_container.addWidget(self.video_panel)
-        content.addLayout(video_container, stretch=0)
-        
-        # 2. בלוק מרכז: עמדת הרובוט המיושרת לתחתית המצלמה 🌟
-        demo_container = QVBoxLayout()
-        demo_container.setSpacing(10)
-        
-        # המפתח ל-UX הנכון: ה-Stretch נמצא בהתחלה ודוחף את הכל לתחתית!
-        demo_container.addStretch() 
-        
-        # יצירת חלונית הרובוט 
-        self.demo_video_panel = DemoVideoWidget(self.workout_page)
-        self.demo_video_panel.setVisible(False)
-        
-        # יצירת כפתור ה-Replay
-        self.replay_demo_btn = QPushButton("🔄 REPLAY DEMO", self.workout_page)
-        self.replay_demo_btn.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-        self.replay_demo_btn.setFixedSize(160, 32)
-        self.replay_demo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.replay_demo_btn.setStyleSheet("""
-            QPushButton {
-                color: #00f3ff;
-                background-color: #101418;
-                border: 1px solid #00f3ff;
-                border-radius: 6px;
-            }
-            QPushButton:hover { 
-                background-color: #00f3ff; 
-                color: #101418; 
-            }
-        """)
-        self.replay_demo_btn.setVisible(False)
-        
-        # הוספת הרכיבים כשהם מוצמדים לחלק התחתון (AlignBottom)
-        demo_container.addWidget(self.demo_video_panel, alignment=Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
-        demo_container.addWidget(self.replay_demo_btn, alignment=Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
-        
-        content.addLayout(demo_container, stretch=0)
-        
-        # 3. בלוק ימין: דשבורד הנתונים
-        self.dashboard = WorkoutDashboard(self)
-        self.dashboard.setFixedWidth(320)
-        
-        self.dashboard.pause_btn.clicked.connect(self.timer_manager.toggle_pause)
-        self.dashboard.exit_session_btn.clicked.connect(lambda: self.handle_gui_session_timeout(is_success=False))
-        
-        content.addWidget(self.dashboard, stretch=0)
-        
-        layout.addLayout(content)
-
-        self.emergency_manager = EmergencyManager(self.video_panel)
+        # Initialize the independent managers
+        self.timer_manager = TimerManager()
+        self.auth_manager = AuthManager()
+        self.location_manager = LocationManager()
+        self.voice_manager = VoiceManager()
+        self.session_manager = SessionManager(self.video_worker)
+        self.emergency_manager = EmergencyManager(self)
         self.emergency_active = False
 
+        # Internal timer driving the pre-workout countdown ticks
+        self.ui_countdown_timer = QTimer(self)
+        self.ui_countdown_timer.timeout.connect(self.session_manager.handle_countdown_tick)
 
-    # def setup_workout_ui(self):
-    #     layout = QVBoxLayout(self.workout_page)
-    #     layout.setContentsMargins(15, 15, 15, 15)
-        
-    #     # כותרת העמוד
-    #     self.header_label = QLabel("AI SESSION ACTIVE")
-    #     self.header_label.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
-    #     self.header_label.setStyleSheet("color: #ffffff; letter-spacing: 2px; margin-bottom: 10px;")
-    #     layout.addWidget(self.header_label, alignment=Qt.AlignmentFlag.AlignCenter)
-        
-    #     content = QHBoxLayout()
-        
-    #     # מיכל שמאלי פשוט למצלמה
-    #     video_container = QVBoxLayout()
-    #     video_container.addWidget(self.video_panel)
-        
-    #     # 🌟 פתרון הקבורה: הופכים את הרובוט והכפתור לילדים ישירים של המצלמה (self.video_panel)
-    #     # זה מבטיח שהם יצופו מעליה תמיד ולא ייעלמו בגלל רענון המצלמה!
-    #     self.demo_video_panel = DemoVideoWidget(self.video_panel)
-    #     self.demo_video_panel.setVisible(False)
-        
-    #     # מיקום מדויק בפינה הימנית העליונה (רוחב מצלמה 640 פחות רוחב רובוט 160 פחות 10 פיקסלים מרווח)
-    #     self.demo_video_panel.move(640 - 160 - 10, 10)
-        
-    #     # יצירת כפתור ה-Replay כילד ישיר של המצלמה
-    #     self.replay_demo_btn = QPushButton("🔄 REPLAY", self.video_panel)
-    #     self.replay_demo_btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
-    #     self.replay_demo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-    #     self.replay_demo_btn.setStyleSheet("""
-    #         QPushButton {
-    #             color: #00f3ff;
-    #             background-color: rgba(16, 20, 24, 220); /* רקע כהה וחצי שקוף */
-    #             border: 1px solid #00f3ff;
-    #             border-radius: 4px;
-    #         }
-    #         QPushButton:hover { 
-    #             background-color: #00f3ff; 
-    #             color: #101418; 
-    #         }
-    #     """)
-    #     self.replay_demo_btn.setVisible(False)
-        
-    #     # מיקום הכפתור בדיוק מתחת לחלונית הרובוט (גובה 10 + 200 של הרובוט + 6 פיקסלים מרווח)
-    #     self.replay_demo_btn.setGeometry(640 - 160 - 10, 10 + 200 + 6, 160, 28)
-        
-    #     content.addLayout(video_container, stretch=3)
-        
-    #     # דשבורד ימני (חזרות, זמן וכו')
-    #     self.dashboard = WorkoutDashboard(self)
-    #     self.dashboard.setFixedWidth(320)
-        
-    #     self.dashboard.pause_btn.clicked.connect(self.timer_manager.toggle_pause)
-    #     self.dashboard.exit_session_btn.clicked.connect(lambda: self.handle_gui_session_timeout(is_success=False))
-        
-    #     content.addWidget(self.dashboard, stretch=1)
-    #     layout.addLayout(content)
+        # Wire up all the signals connecting the screens to the managers
+        self._connect_signals()
 
-    #     self.emergency_manager = EmergencyManager(self.video_panel)
-    #     self.emergency_active = False
-
-    # def setup_workout_ui(self):
-    #     layout = QVBoxLayout(self.workout_page)
-    #     layout.setContentsMargins(15, 15, 15, 15)
+    def _connect_signals(self):
+        """Connects every screen/manager signal to its handler. Called once at startup."""
         
-    #     self.header_label = QLabel("AI SESSION ACTIVE")
-    #     self.header_label.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
-    #     self.header_label.setStyleSheet("color: #ffffff; letter-spacing: 2px; margin-bottom: 10px;")
-    #     layout.addWidget(self.header_label, alignment=Qt.AlignmentFlag.AlignCenter)
-        
-    #     content = QHBoxLayout()
-        
-    #     # --- שינוי מבנה: יצירת מיכל ייעודי למצלמה ולכפתור ההדגמה תחתיה ---
-    #     video_container = QVBoxLayout()
-    #     video_container.addWidget(self.video_panel)
-        
-    #     # שורת כפתור הדגמה - מיושרת לימין (מתחת לפינת הרובוט במצלמה)
-    #     self.demo_controls_layout = QHBoxLayout()
-    #     self.demo_controls_layout.setAlignment(Qt.AlignmentFlag.AlignRight)
-        
-    #     self.replay_demo_btn = QPushButton("🔄 REPLAY DEMO", self.workout_page)
-    #     self.replay_demo_btn.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-    #     self.replay_demo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-    #     self.replay_demo_btn.setStyleSheet("""
-    #         QPushButton {
-    #             color: #00f3ff;
-    #             background-color: #101418;
-    #             border: 1px solid #00f3ff;
-    #             padding: 6px 14px;
-    #             border-radius: 6px;
-    #             margin-top: 4px;
-    #         }
-    #         QPushButton:hover { 
-    #             background-color: #09252c; 
-    #             color: #ffffff; 
-    #         }
-    #     """)
-    #     self.replay_demo_btn.setVisible(False)  # מוסתר כברירת מחדל, ייפתח רק בתרגיל הרלוונטי
-    #     self.demo_controls_layout.addWidget(self.replay_demo_btn)
-    #     video_container.addLayout(self.demo_controls_layout)
-        
-    #     content.addLayout(video_container, stretch=3)
-        
-    #     self.dashboard = WorkoutDashboard(self)
-    #     self.dashboard.setFixedWidth(320)
-        
-    #     # חיבור כפתורי הדשבורד ישירות למנג'רים המתאימים להם
-    #     self.dashboard.pause_btn.clicked.connect(self.timer_manager.toggle_pause)
-    #     self.dashboard.exit_session_btn.clicked.connect(lambda: self.handle_gui_session_timeout(is_success=False))
-        
-    #     content.addWidget(self.dashboard, stretch=1)
-    #     layout.addLayout(content)
-
-    #     # הוספת מנהל החירום הגרפי מעל פאנל הוידאו
-    #     self.emergency_manager = EmergencyManager(self.video_panel)
-    #     self.emergency_active = False # דגל ששומר אם אנחנו בחירום
-
-
-
-    # def setup_workout_ui(self):
-    #     layout = QVBoxLayout(self.workout_page)
-    #     layout.setContentsMargins(15, 15, 15, 15)
-        
-    #     self.header_label = QLabel("AI SESSION ACTIVE")
-    #     self.header_label.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
-    #     self.header_label.setStyleSheet("color: #ffffff; letter-spacing: 2px; margin-bottom: 10px;")
-    #     layout.addWidget(self.header_label, alignment=Qt.AlignmentFlag.AlignCenter)
-        
-    #     content = QHBoxLayout()
-    #     content.addWidget(self.video_panel, stretch=3)
-        
-    #     self.dashboard = WorkoutDashboard(self)
-    #     self.dashboard.setFixedWidth(320)
-        
-    #     # חיבור כפתורי הדשבורד ישירות למנג'רים המתאימים להם
-    #     self.dashboard.pause_btn.clicked.connect(self.timer_manager.toggle_pause)
-    #     # self.dashboard.exit_session_btn.clicked.connect(self.session_manager.reset_and_clean_session)
-    #     # השורה החדשה: מפעילה את פונקציית היציאה והחלפת המסכים המלאה של ה-GUI (כאילו האימון הסתיים בכישלון מתוכנן)
-    #     self.dashboard.exit_session_btn.clicked.connect(lambda: self.handle_gui_session_timeout(is_success=False))
-        
-    #     content.addWidget(self.dashboard, stretch=1)
-    #     layout.addLayout(content)
-
-    #     # הוספת מנהל החירום הגרפי מעל פאנל הוידאו
-    #     self.emergency_manager = EmergencyManager(self.video_panel)
-    #     self.emergency_active = False # דגל ששומר אם אנחנו בחירום
-
-
-    def _connect_signals(self):        
-        # א) הזרמת הוידאו והמדדים מה-Worker למקומות החדשים שלהם
-        self.video_worker.frame_ready.connect(self.video_panel.update_frame)
+        # a) Stream video/metrics from the worker to the workout screen's widgets
+        self.video_worker.frame_ready.connect(self.workout_page.video_panel.update_frame)
         self.video_worker.metrics_ready.connect(self.session_manager.process_live_metrics)
+        self.workout_page.replay_demo_btn.clicked.connect(self.workout_page.demo_video_panel.trigger_manual_demo)
 
+        # b) The workout dashboard's internal navigation buttons
+        self.workout_page.dashboard.pause_btn.clicked.connect(self.timer_manager.toggle_pause)
+        self.workout_page.dashboard.exit_session_btn.clicked.connect(lambda: self.handle_gui_session_timeout(is_success=False))
 
-        # חפשי את מקום החיבורים בקובץ וודאי שקיימת השורה הזו:
-        self.replay_demo_btn.clicked.connect(self.demo_video_panel.trigger_manual_demo)
-
-        # חיבור כפתור ה-Replay החדש ישירות לפונקציית האתחול של המצלמה
-        # self.replay_demo_btn.clicked.connect(self.video_panel.trigger_manual_demo)
-
-        # ב) חיבור דפי הלוגין והרגיסטר ל-AuthManager הלוגי
+        # c) Connect the login/register pages to the AuthManager
         self.login_page.login_requested.connect(self.auth_manager.login)
         self.login_page.go_to_register.connect(lambda: self.pages.setCurrentIndex(1))
         
@@ -307,85 +82,45 @@ class MainWindow(QMainWindow):
         self.selection_page.launch_workout.connect(self.session_manager.start_countdown_phase)
         self.selection_page.logout_clicked.connect(self.auth_manager.logout)
         
-        # ג) המיין מקשיב לסטטוס האימות של ה-AuthManager ומעדכן את ה-GUI
+        # d) React to authentication status from the AuthManager
         self.auth_manager.login_success.connect(self.handle_gui_login_success)
         self.auth_manager.login_failed.connect(lambda msg: self.login_page.error_label.setText(msg))
         self.auth_manager.registration_success.connect(self.handle_gui_registration_success)
         self.auth_manager.registration_failed.connect(lambda msg: self.register_page.error_label.setText(msg))
-        self.auth_manager.login_failed.connect(lambda _: self.pages.setCurrentIndex(0)) # חזרה ללוגין ביציאה
+        self.auth_manager.login_failed.connect(lambda _: self.pages.setCurrentIndex(0))
         self.auth_manager.logout_success.connect(lambda: self.pages.setCurrentIndex(0))
 
-        # ד) המיין מקשיב למהלכי ה-Countdown של ה-SessionManager
+        # e) Sync the countdown with the SessionManager
         self.session_manager.countdown_tick_received.connect(self.handle_gui_countdown_tick)
         self.session_manager.countdown_finished.connect(self.handle_gui_countdown_finished)
 
-        # ה) עדכון זמנים: טיק השעון ב-TimerManager מניע את הזמן בתוך ה-SessionManager
+        # f) Time updates and pause state
         self.timer_manager.time_updated.connect(lambda remaining_seconds: self.session_manager.handle_timer_tick())
         self.timer_manager.pause_state_changed.connect(self.handle_gui_pause_state_changed)
 
-        # עדכוני מדדים בלייב וסיום האימון
+        # g) Live metric updates and workout completion
         self.session_manager.ui_metrics_updated.connect(self.handle_gui_metrics_updated)
         self.session_manager.session_completed.connect(self.handle_gui_session_timeout)
 
-        # --- חיבור מערכת בטיחות וחירום ---
+        # h) Safety/emergency protocol
         self.video_worker.sos_countdown_started.connect(self.play_warning_speech)
         self.video_worker.emergency_trigger.connect(self.trigger_emergency_protocol)
 
+        # Connect the emergency overlay's exit button to the reset handler
+        self.emergency_manager.exit_btn.clicked.connect(self.handle_emergency_exit)
 
-
-    # def _connect_signals(self):        
-    #     # א) הזרמת הוידאו והמדדים מה-Worker למקומות החדשים שלהם
-    #     self.video_worker.frame_ready.connect(self.video_panel.update_frame)
-    #     self.video_worker.metrics_ready.connect(self.session_manager.process_live_metrics)
-
-    #     # ב) חיבור דפי הלוגין והרגיסטר ל-AuthManager הלוגי
-    #     self.login_page.login_requested.connect(self.auth_manager.login)
-    #     self.login_page.go_to_register.connect(lambda: self.pages.setCurrentIndex(1))
-        
-    #     self.register_page.register_requested.connect(self.auth_manager.register)
-    #     self.register_page.go_to_login.connect(lambda: self.pages.setCurrentIndex(0))
-        
-    #     self.selection_page.launch_workout.connect(self.session_manager.start_countdown_phase)
-    #     self.selection_page.logout_clicked.connect(self.auth_manager.logout)
-        
-    #     # ג) המיין מקשיב לסטטוס האימות של ה-AuthManager ומעדכן את ה-GUI
-    #     self.auth_manager.login_success.connect(self.handle_gui_login_success)
-    #     self.auth_manager.login_failed.connect(lambda msg: self.login_page.error_label.setText(msg))
-    #     self.auth_manager.registration_success.connect(self.handle_gui_registration_success)
-    #     self.auth_manager.registration_failed.connect(lambda msg: self.register_page.error_label.setText(msg))
-    #     self.auth_manager.login_failed.connect(lambda _: self.pages.setCurrentIndex(0)) # חזרה ללוגין ביציאה
-    #     # חזרה למסך הלוגין ברגע שהתבצע ניתוק מאובטח בהצלחה
-    #     self.auth_manager.logout_success.connect(lambda: self.pages.setCurrentIndex(0))
-
-    #     # ד) המיין מקשיב למהלכי ה-Countdown של ה-SessionManager
-    #     self.session_manager.countdown_tick_received.connect(self.handle_gui_countdown_tick)
-    #     self.session_manager.countdown_finished.connect(self.handle_gui_countdown_finished)
-
-    #     # ה) עדכון זמנים: טיק השעון ב-TimerManager מניע את הזמן בתוך ה-SessionManager
-    #     self.timer_manager.time_updated.connect(lambda remaining_seconds: self.session_manager.handle_timer_tick())
-    #     self.timer_manager.pause_state_changed.connect(self.handle_gui_pause_state_changed)
-    #     # self.timer_manager.timeout_triggered.connect(self.session_manager.handle_timer_tick) # סנכרון סוף זמן
-
-    #     # עדכוני מדדים בלייב וסיום האימון
-    #     self.session_manager.ui_metrics_updated.connect(self.handle_gui_metrics_updated)
-    #     self.session_manager.session_completed.connect(self.handle_gui_session_timeout)
-
-    #     # --- חיבור מערכת בטיחות וחירום ---
-    #     self.video_worker.sos_countdown_started.connect(self.play_warning_speech)
-    #     self.video_worker.emergency_trigger.connect(self.trigger_emergency_protocol)
-
-    # ======== 🎨 GUIפונקציות ה ========
+    # GUI handlers 
 
     def handle_gui_login_success(self, user_data):
+        """Shows a welcome message and moves to the exercise selection screen."""
         self.login_page.error_label.setText("")
         NexusAlert.show_message("Access Granted", f"Welcome back, {user_data['username']}!\nWe are so glad to see you again.", is_success=True, parent=self)
         self.selection_page.welcome_label.setText(f"WELCOME, {user_data['username'].upper()}")
         self.pages.setCurrentIndex(2)
 
-
     def handle_gui_registration_success(self, user_data):
+        """Clears the registration form and moves to the exercise selection screen."""
         NexusAlert.show_message("Profile Initialized", f"Welcome to NEXUS, {user_data['username']}!\nYour physical and SOS parameters are locked.", is_success=True, parent=self)
-        # ניקוי השדות המקורי שלך
         for field in [self.register_page.user_input, self.register_page.pwd_input, self.register_page.age_input, 
                       self.register_page.height_input, self.register_page.weight_input, self.register_page.ice_name_input, self.register_page.ice_phone_input]:
             field.clear()
@@ -393,182 +128,173 @@ class MainWindow(QMainWindow):
         self.selection_page.welcome_label.setText(f"WELCOME, {user_data['username'].upper()}")
         self.pages.setCurrentIndex(2)
 
-
     def handle_gui_countdown_tick(self, seconds, speak_title):
+        """Handles one countdown tick: on the first tick, sets up the exercise
+        and demo panel; every tick updates the on-screen countdown text."""
         if speak_title:
             self.voice_manager.reset()
             self.voice_manager.speak_safe(f"Get ready for {speak_title}! Starting in 3. 2. 1.")
             
-            self.demo_video_panel.set_active_exercise(speak_title)
+            exercise_obj = None
+            for attr in ['current_exercise', 'active_exercise', 'exercise']:
+                if hasattr(self.session_manager, attr):
+                    val = getattr(self.session_manager, attr)
+                    if val and not isinstance(val, str):
+                        exercise_obj = val
+                        break
             
-            # בדיקה דינמית גנרית
-            has_demo = self.demo_video_panel.has_demo_video(speak_title)
-            self.demo_video_panel.setVisible(has_demo)
-            self.replay_demo_btn.setVisible(has_demo)
+            if exercise_obj:
+                self.video_worker.set_exercise(exercise_obj)
+            elif hasattr(self.session_manager, 'stored_config') and isinstance(self.session_manager.stored_config, dict):
+                possible_obj = self.session_manager.stored_config.get('exercise')
+                if possible_obj and not isinstance(possible_obj, str):
+                    self.video_worker.set_exercise(possible_obj)
+
+            self.workout_page.demo_video_panel.set_active_exercise(speak_title)
+            has_demo = self.workout_page.demo_video_panel.has_demo_video(speak_title)
+            self.workout_page.demo_video_panel.setVisible(has_demo)
+            self.workout_page.replay_demo_btn.setVisible(has_demo)
             
             self.location_manager.trigger_live_geolocation_tracking(self.auth_manager.current_user["id"])
             self.pages.setCurrentIndex(3)
             
-        self.header_label.setText(f"STARTING IN {seconds}...")
-        self.dashboard.status_label.setText(f"STARTING ({seconds})")
-        self.dashboard.status_label.setStyleSheet("color: #f1c40f; background: transparent; border: none;")
+        self.workout_page.header_label.setText(f"STARTING IN {seconds}...")
+        self.workout_page.dashboard.status_label.setText(f"STARTING ({seconds})")
         self.ui_countdown_timer.start(1000)
 
-    # def handle_gui_countdown_tick(self, seconds, speak_title):
-    #     if speak_title:
-    #         self.voice_manager.reset()
-    #         self.voice_manager.speak_safe(f"Get ready for {speak_title}! Starting in 3. 2. 1.")
-            
-    #         # 1. שליחת שם התרגיל המעודכן למצלמה
-    #         self.video_panel.set_active_exercise(speak_title)
-            
-    #         # 2. בדיקה האם להציג את כפתור ה-Replay (עבור ברך או תרגילים עתידיים)
-    #         title_lower = speak_title.lower()
-    #         has_demo = "knee" in title_lower or "extension" in title_lower or "pass" in title_lower
-    #         self.replay_demo_btn.setVisible(has_demo)
-            
-    #         self.location_manager.trigger_live_geolocation_tracking(self.auth_manager.current_user["id"])
-    #         self.pages.setCurrentIndex(3)
-            
-    #     self.header_label.setText(f"STARTING IN {seconds}...")
-    #     self.dashboard.status_label.setText(f"STARTING ({seconds})")
-    #     self.dashboard.status_label.setStyleSheet("color: #f1c40f; background: transparent; border: none;")
-    #     self.ui_countdown_timer.start(1000)
-
-    # def handle_gui_countdown_tick(self, seconds, speak_title):
-    #     if speak_title:
-    #         self.voice_manager.reset()
-    #         self.voice_manager.speak_safe(f"Get ready for {speak_title}! Starting in 3. 2. 1.")
-    #         # הפעלת ה-Live GPS דרך המנג'ר שלו
-    #         self.location_manager.trigger_live_geolocation_tracking(self.auth_manager.current_user["id"])
-    #         self.pages.setCurrentIndex(3)
-            
-    #     self.header_label.setText(f"STARTING IN {seconds}...")
-    #     self.dashboard.status_label.setText(f"STARTING ({seconds})")
-    #     self.dashboard.status_label.setStyleSheet("color: #f1c40f; background: transparent; border: none;")
-    #     self.ui_countdown_timer.start(1000)
-
-
     def handle_gui_countdown_finished(self):
+        """Stops the countdown timer and starts the actual workout session timer."""
         self.ui_countdown_timer.stop()
-        self.header_label.setText("AI SESSION ACTIVE")
-        self.dashboard.status_label.setText("GO!")
-        self.dashboard.status_label.setStyleSheet("color: #00ff66; background: transparent; border: none;")
-        # הפעלת שעון הספירה לאחור דרך ה-TimerManager
+        self.workout_page.header_label.setText("AI SESSION ACTIVE")
+        self.workout_page.dashboard.status_label.setText("GO!")
         self.timer_manager.start_workout(self.session_manager.stored_config["time_limit"])
 
-
     def handle_gui_pause_state_changed(self, is_paused):
+        """Updates the dashboard and speaks a short notice when pause is toggled."""
         self.session_manager.set_paused(is_paused)
         if is_paused:
-            self.dashboard.status_label.setText("SESSION PAUSED")
-            self.dashboard.status_label.setStyleSheet("color: #ff3333; background: transparent; border: none;")
-            self.dashboard.set_paused_ui(True)
+            self.workout_page.dashboard.set_paused_ui(True)
             self.voice_manager.speak_safe("Session paused.")
         else:
-            self.dashboard.status_label.setText("GO!")
-            self.dashboard.status_label.setStyleSheet("color: #00ff66; background: transparent; border: none;")
-            self.dashboard.set_paused_ui(False)
+            self.workout_page.dashboard.set_paused_ui(False)
             self.voice_manager.speak_safe("Resuming session.")
 
-
     def handle_gui_metrics_updated(self, target_goal, reps_left, time_left, is_active, feedback):
-        self.dashboard.update_ui_metrics(
+        """Updates the dashboard with the latest metrics, and clears the SOS
+        state once a sign of life is detected during an active emergency."""
+        
+        is_sos_active = getattr(self, 'emergency_active', False)
+        has_sign_of_life = is_active or (int(reps_left) < int(target_goal)) or (feedback and "FALL" not in feedback.upper() and "SOS" not in feedback.upper())
+
+        if is_sos_active:
+            if has_sign_of_life:
+                self.emergency_active = False
+                if hasattr(self, 'emergency_manager') and hasattr(self.emergency_manager, 'stop_emergency_protocol'):
+                    self.emergency_manager.stop_emergency_protocol()
+                
+                self.workout_page.header_label.setText("AI SESSION ACTIVE")
+                self.workout_page.header_label.setProperty("class", "")
+                self.workout_page.header_label.style().unpolish(self.workout_page.header_label)
+                self.workout_page.header_label.style().polish(self.workout_page.header_label)
+                
+                self.workout_page.video_panel.setProperty("class", "")
+                self.workout_page.video_panel.style().unpolish(self.workout_page.video_panel)
+                self.workout_page.video_panel.style().polish(self.workout_page.video_panel)
+                
+                self.workout_page.dashboard.set_sos_ui(False)
+            else:
+                return
+
+        self.workout_page.dashboard.update_ui_metrics(
             target_goal=target_goal, reps_left=reps_left, time_left=time_left, is_active=is_active, feedback=feedback
         )
+
         if feedback and not self.session_manager.is_paused:
             self.voice_manager.speak_safe(feedback)
 
-
     def handle_gui_session_timeout(self, is_success):
+        """Handles the end of a workout session, whether the goal was reached or time ran out."""
         self.timer_manager.stop_workout()
-        
-        self.demo_video_panel.setVisible(False)
-        self.replay_demo_btn.setVisible(False)
-        self.demo_video_panel.set_active_exercise("")
+        self.video_worker.set_exercise(None)
+
+        self.workout_page.demo_video_panel.setVisible(False)
+        self.workout_page.replay_demo_btn.setVisible(False)
+        self.workout_page.demo_video_panel.set_active_exercise("")
         
         if is_success:
             self.voice_manager.speak_safe("Amazing job! You absolutely crushed it!")
-            NexusAlert.show_message("Goal Reached!", "Phenomenal pace!\nYou hit your target perfectly.\nKeep up this incredible energy!", is_success=True, parent=self)
+            NexusAlert.show_message("Goal Reached!", "Phenomenal pace!\nYou hit your target perfectly.", is_success=True, parent=self)
         else:
             self.voice_manager.speak_safe("Bummer! Time is up. Let's try again.")
-            NexusAlert.show_message("BUMMER!", "Time slipped away!\nDon't sweat it – reset your pace,\nand let's try again!", is_success=False, parent=self)
+            NexusAlert.show_message("BUMMER!", "Time slipped away!\nLet's try again!", is_success=False, parent=self)
         
         self.session_manager.reset_and_clean_session()
-        self.header_label.setText("AI SESSION ACTIVE")
-        self.dashboard.status_label.setText("INITIALIZING...")
-        self.dashboard.status_label.setStyleSheet("color: #00f3ff; background: transparent; border: none;")
-        self.dashboard.set_paused_ui(False)
+        self.workout_page.header_label.setText("AI SESSION ACTIVE")
+        self.workout_page.dashboard.status_label.setText("INITIALIZING...")
+        self.workout_page.dashboard.set_paused_ui(False)
         self.selection_page.go_back_to_cards()
         self.pages.setCurrentIndex(2)
 
-
-    # def handle_gui_session_timeout(self, is_success):
-    #     self.timer_manager.stop_workout()
-        
-    #     # איפוס מוחלט של רכיבי ההדגמה והסתרת הכפתור ביציאה מהאימון
-    #     self.replay_demo_btn.setVisible(False)
-    #     self.video_panel.set_active_exercise("")
-        
-    #     if is_success:
-    #         self.voice_manager.speak_safe("Amazing job! You absolutely crushed it!")
-    #         NexusAlert.show_message("Goal Reached!", "Phenomenal pace!\nYou hit your target perfectly.\nKeep up this incredible energy!", is_success=True, parent=self)
-    #     else:
-    #         self.voice_manager.speak_safe("Bummer! Time is up. Let's try again.")
-    #         NexusAlert.show_message("BUMMER!", "Time slipped away!\nDon't sweat it – reset your pace,\nand let's try again!", is_success=False, parent=self)
-        
-    #     self.session_manager.reset_and_clean_session()
-    #     self.header_label.setText("AI SESSION ACTIVE")
-    #     self.dashboard.status_label.setText("INITIALIZING...")
-    #     self.dashboard.status_label.setStyleSheet("color: #00f3ff; background: transparent; border: none;")
-    #     self.dashboard.set_paused_ui(False)
-    #     self.selection_page.go_back_to_cards()
-    #     self.pages.setCurrentIndex(2)
-
-
-    # def handle_gui_session_timeout(self, is_success):
-    #     self.timer_manager.stop_workout()
-    #     if is_success:
-    #         self.voice_manager.speak_safe("Amazing job! You absolutely crushed it!")
-    #         NexusAlert.show_message("Goal Reached!", "Phenomenal pace!\nYou hit your target perfectly.\nKeep up this incredible energy!", is_success=True, parent=self)
-    #     else:
-    #         self.voice_manager.speak_safe("Bummer! Time is up. Let's try again.")
-    #         NexusAlert.show_message("BUMMER!", "Time slipped away!\nDon't sweat it – reset your pace,\nand let's try again!", is_success=False, parent=self)
-        
-    #     # איפוס נתונים בטוח וחזרה למסך הבית
-    #     self.session_manager.reset_and_clean_session()
-    #     self.header_label.setText("AI SESSION ACTIVE")
-    #     self.dashboard.status_label.setText("INITIALIZING...")
-    #     self.dashboard.status_label.setStyleSheet("color: #00f3ff; background: transparent; border: none;")
-    #     self.dashboard.set_paused_ui(False)
-    #     self.selection_page.go_back_to_cards()
-    #     self.pages.setCurrentIndex(2)
-
-
     def closeEvent(self, event):
+        """Ensures the background camera thread is stopped cleanly on app close."""
         print("[SHUTDOWN] Stopping background camera thread safely...")
         self.timer_manager.stop_workout()
         self.session_manager.reset_and_clean_session()
         self.video_worker.stop()
         event.accept()
 
-
-    # ======== 🚨 פרוטוקול חירום (SOS) ========
+    # ======== Emergency (SOS) protocol ========
 
     def play_warning_speech(self):
+        """Plays the initial fall-warning speech and switches the UI into the SOS-countdown look."""
         print("[GUI] Warning timer started! Playing priority speech IMMEDIATELY.")
         warning_text = "Fall detected. Emergency protocol will be activated in 10 seconds. Please show signs of life."
-        # קוראים לדיבור דרך ה-voice_manager החדש!
         self.voice_manager.speak_safe(warning_text, priority=True)
+        
+        self.workout_page.header_label.setText("🚨 10 SECONDS TO EMERGENCY ACTIVE 🚨")
+        self.workout_page.header_label.setProperty("class", "EmergencyAlertText")
+        self.workout_page.header_label.style().unpolish(self.workout_page.header_label)
+        self.workout_page.header_label.style().polish(self.workout_page.header_label)
+        
+        self.workout_page.video_panel.setProperty("class", "EmergencyAlertPanel")
+        self.workout_page.video_panel.style().unpolish(self.workout_page.video_panel)
+        self.workout_page.video_panel.style().polish(self.workout_page.video_panel)
+        
+        self.workout_page.dashboard.set_sos_ui(True)
 
     def trigger_emergency_protocol(self):
+        """Locks the app into full emergency mode and shows the red overlay."""
         print("[GUI] Emergency signal received! Showing dramatic overlay.")
         if not hasattr(self, 'emergency_active') or not self.emergency_active:
             self.emergency_active = True
-            # נעילת האימון דרך ה-SessionManager
             self.session_manager.set_paused(True)
             self.session_manager.is_workout_active = False
-            # הקפצת המסך האדום דרך מנהל החירום
             self.emergency_manager.show_emergency()
-            # דיבור סופי
             self.voice_manager.speak_safe("Emergency detected! Calling emergency services.", priority=True)
+
+    def handle_emergency_exit(self):
+            """Handles the "I'M OK" button: clears the emergency state and returns
+            to the exercise selection screen."""
+            print("[SOS] User clicked exit. Clearing freeze and resetting application state...")
+            
+            self.emergency_active = False
+            if hasattr(self, 'emergency_manager'):
+                self.emergency_manager.overlay.hide()
+                
+            self.timer_manager.stop_workout()
+            self.video_worker.set_exercise(None)
+            self.session_manager.reset_and_clean_session()
+            
+            self.workout_page.header_label.setText("AI SESSION ACTIVE")
+            self.workout_page.header_label.setProperty("class", "")
+            self.workout_page.header_label.style().unpolish(self.workout_page.header_label)
+            self.workout_page.header_label.style().polish(self.workout_page.header_label)
+            
+            self.workout_page.dashboard.set_sos_ui(False)
+            self.workout_page.dashboard.status_label.setText("INITIALIZING...")
+            self.workout_page.dashboard.set_paused_ui(False)
+            
+            self.selection_page.go_back_to_cards()
+            self.pages.setCurrentIndex(2) 
+
+
